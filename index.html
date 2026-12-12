@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ATF Warmup To-Do List - FinSight AI</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<header>
+<div class="wrap header-inner">
+<div>
+<h1>ATF Warmup To-Do List</h1>
+<p>FinSight AI | Team Warmup | Demo only, synthetic data only</p>
+</div>
+<div class="header-btns">
+<button id="darkBtn" class="btn ghost" type="button">Dark mode</button>
+<button id="logoutBtn" class="btn ghost" type="button" style="display:none;">Log out</button>
+</div>
+</div>
+</header>
+<main class="wrap">
+<div id="setupBox" class="card warn" style="display:none;">
+<h2>Setup needed</h2>
+<p>Set your Supabase URL and anon key in <strong>config.js</strong>. See README.md. Do not put the service role key in the repo.</p>
+</div>
+
+<section id="authCard" class="card">
+<h2 id="authTitle">Log in</h2>
+<p class="muted">Create an account, then log in. Your lists are private to you.</p>
+<label for="email">Email</label>
+<input id="email" type="email" placeholder="you@example.com" autocomplete="email">
+<label for="password">Password</label>
+<input id="password" type="password" placeholder="At least 6 characters" autocomplete="current-password">
+<p id="authError" class="error" role="alert"></p>
+<button id="authBtn" class="btn primary" type="button">Log in</button>
+<button id="toggleAuth" class="btn" type="button">No account? Sign up</button>
+<p class="muted">Test account: create it in Supabase after deploy, then add one list with done and open items. See README.md.</p>
+</section>
+
+<section id="appCard" class="card" style="display:none;">
+<div class="row space-between">
+<h2>My lists</h2>
+<span id="userEmail" class="muted"></span>
+</div>
+<div class="row">
+<input id="newListName" placeholder="New list name, for example FinSight AI Warmup" aria-label="New list name">
+<button id="addListBtn" class="btn primary" type="button">Create list</button>
+</div>
+<p id="listError" class="error" role="alert"></p>
+<div id="lists"></div>
+
+<div id="itemsSection" style="display:none;">
+<hr>
+<button id="backBtn" class="btn" type="button">Back to all lists</button>
+<h3 id="currentListName"></h3>
+<p id="openCount" class="muted"></p>
+<div class="row">
+<input id="newItemText" placeholder="New item" aria-label="New item text">
+<input id="newItemDue" type="date" aria-label="Due date">
+<button id="addItemBtn" class="btn primary" type="button">Add item</button>
+</div>
+<div class="row">
+<select id="filter" aria-label="Filter items">
+<option value="all">All</option>
+<option value="open">Open</option>
+<option value="done">Done</option>
+</select>
+<button id="clearBtn" class="btn" type="button">Clear completed</button>
+</div>
+<p id="itemError" class="error" role="alert"></p>
+<ul id="items"></ul>
+</div>
+</section>
+
+<section class="card">
+<h2>How to use</h2>
+<ol>
+<li>Sign up or log in.</li>
+<li>Create a list.</li>
+<li>Open the list, add an item, tick it done.</li>
+<li>Log out, log in again, your lists are still there.</li>
+</ol>
+</section>
+</main>
+<footer>FinSight AI | ATF AI Challenge | Warmup deadline 18 Dec 2026, 16:13 UTC | No real personal data</footer>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
