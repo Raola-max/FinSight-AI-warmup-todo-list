@@ -1,244 +1,399 @@
 // FinSight AI - ATF Warmup To-Do List
-// Stack: HTML + CSS + JS + Supabase Auth + Supabase Postgres
-// Security: passwords are handled by Supabase Auth, never stored in plain text here.
-// Data isolation: Supabase Row Level Security ensures a user only sees their own lists and items.
+// Stack: HTML, CSS, JavaScript, Supabase Auth + Supabase Database
 
-var supabaseClient = null;
-var currentUser = null;
-var currentList = null;
-var currentFilter = "all";
-var authMode = "login";
+const setupBox = document.getElementById('setupBox');
+const authSection = document.getElementById('authSection');
+const appSection = document.getElementById('appSection');
+const emailInput = document.getElementById('email');
+const passwordInput = document.getElementById('password');
+const togglePasswordBtn = document.getElementById('togglePassword');
+const authError = document.getElementById('authError');
+const tabLogin = document.getElementById('tabLogin');
+const tabSignup = document.getElementById('tabSignup');
+const authTitle = document.getElementById('authTitle');
+const authHint = document.getElementById('authHint');
+const confirmWrap = document.getElementById('confirmWrap');
+const confirmPasswordInput = document.getElementById('confirmPassword');
+const toggleConfirmPasswordBtn = document.getElementById('toggleConfirmPassword');
+const authSubmitBtn = document.getElementById('authSubmitBtn');
+const authSwitchLink = document.getElementById('authSwitchLink');
+const authModeNote = document.getElementById('authModeNote');
+let authMode = 'login';
+const logoutBtn = document.getElementById('logoutBtn');
+const listNameInput = document.getElementById('listName');
+const createListBtn = document.getElementById('createListBtn');
+const listsError = document.getElementById('listsError');
+const listsUl = document.getElementById('lists');
+const listTitle = document.getElementById('listTitle');
+const renameListBtn = document.getElementById('renameListBtn');
+const deleteListBtn = document.getElementById('deleteListBtn');
+const itemTextInput = document.getElementById('itemText');
+const addItemBtn = document.getElementById('addItemBtn');
+const itemError = document.getElementById('itemError');
+const itemsUl = document.getElementById('items');
+const emptyFilterMsg = document.getElementById('emptyFilterMsg');
+const clearBtn = document.getElementById('clearBtn');
+const filterAllBtn = document.getElementById('filterAll');
+const filterOpenBtn = document.getElementById('filterOpen');
+const filterDoneBtn = document.getElementById('filterDone');
 
-function el(id) { return document.getElementById(id); }
-function showError(id, msg) { el(id).textContent = msg || ""; }
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, function (c) {
-    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+let supabaseClient = null;
+let currentUser = null;
+let currentListId = null;
+let currentListName = '';
+let currentFilter = 'all';
+let allItems = [];
+let rateLimitTimer = null;
+
+// Password toggle
+if (togglePasswordBtn && passwordInput) {
+  togglePasswordBtn.addEventListener('click', () => {
+    const isHidden = passwordInput.type === 'password';
+    passwordInput.type = isHidden ? 'text' : 'password';
+    togglePasswordBtn.textContent = isHidden ? 'Hide' : 'Show';
+    togglePasswordBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+    passwordInput.focus();
   });
 }
-function isConfigured() {
-  return window.SUPABASE_URL && window.SUPABASE_URL.indexOf("YOUR-PROJECT") === -1 &&
-    window.SUPABASE_ANON_KEY && window.SUPABASE_ANON_KEY.indexOf("YOUR-ANON") === -1;
+
+if (toggleConfirmPasswordBtn && confirmPasswordInput) {
+  toggleConfirmPasswordBtn.addEventListener('click', () => {
+    const isHidden = confirmPasswordInput.type === 'password';
+    confirmPasswordInput.type = isHidden ? 'text' : 'password';
+    toggleConfirmPasswordBtn.textContent = isHidden ? 'Hide' : 'Show';
+    toggleConfirmPasswordBtn.setAttribute('aria-label', isHidden ? 'Hide confirm password' : 'Show confirm password');
+    confirmPasswordInput.focus();
+  });
 }
 
-el("darkBtn").addEventListener("click", function () {
-  document.body.classList.toggle("dark");
-});
+// Config check
+const SUPABASE_URL = window.SUPABASE_URL;
+const SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY;
 
-el("toggleAuth").addEventListener("click", function () {
-  authMode = authMode === "login" ? "signup" : "login";
-  el("authTitle").textContent = authMode === "login" ? "Log in" : "Sign up";
-  el("authBtn").textContent = authMode === "login" ? "Log in" : "Sign up";
-  el("toggleAuth").textContent = authMode === "login" ? "No account? Sign up" : "Have an account? Log in";
-  showError("authError", "");
-});
-
-el("authBtn").addEventListener("click", async function () {
-  var email = el("email").value.trim();
-  var pw = el("password").value;
-  if (!email || !pw) { showError("authError", "Please enter email and password."); return; }
-  if (pw.length < 6) { showError("authError", "Password must be at least 6 characters."); return; }
-  if (!supabaseClient) { showError("authError", "Setup needed. Set Supabase URL and anon key in config.js."); return; }
-  el("authBtn").disabled = true;
-  var res;
-  if (authMode === "login") {
-    res = await supabaseClient.auth.signInWithPassword({ email: email, password: pw });
-  } else {
-    res = await supabaseClient.auth.signUp({ email: email, password: pw });
-  }
-  el("authBtn").disabled = false;
-  if (res.error) { showError("authError", res.error.message); return; }
-  showError("authError", "");
-  await checkSession();
-});
-
-el("logoutBtn").addEventListener("click", async function () {
-  if (supabaseClient) await supabaseClient.auth.signOut();
-  currentUser = null;
-  currentList = null;
-  showAuth();
-});
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY || SUPABASE_URL.includes('YOUR-PROJECT')) {
+  setupBox.classList.remove('hidden');
+  authSection.classList.add('hidden');
+} else {
+  supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  checkSession();
+}
 
 async function checkSession() {
-  var result = await supabaseClient.auth.getSession();
-  if (result.data && result.data.session) {
-    currentUser = result.data.session.user;
+  const { data } = await supabaseClient.auth.getSession();
+  if (data.session && data.session.user) {
+    currentUser = data.session.user;
     showApp();
   } else {
     showAuth();
   }
 }
+
 function showAuth() {
-  el("authCard").style.display = "block";
-  el("appCard").style.display = "none";
-  el("logoutBtn").style.display = "none";
+  authSection.classList.remove('hidden');
+  appSection.classList.add('hidden');
 }
+
 function showApp() {
-  el("authCard").style.display = "none";
-  el("appCard").style.display = "block";
-  el("logoutBtn").style.display = "inline-block";
-  el("userEmail").textContent = currentUser.email;
+  authSection.classList.add('hidden');
+  appSection.classList.remove('hidden');
   loadLists();
 }
 
-el("addListBtn").addEventListener("click", async function () {
-  var name = el("newListName").value.trim();
-  if (!name) { showError("listError", "Please enter a list name."); return; }
-  var res = await supabaseClient.from("lists").insert({ user_id: currentUser.id, name: name });
-  if (res.error) { showError("listError", res.error.message); return; }
-  el("newListName").value = "";
-  showError("listError", "");
-  loadLists();
-});
+function showAuthError(message) {
+  authError.textContent = message;
+}
 
-async function loadLists() {
-  var res = await supabaseClient.from("lists").select("*, items(id,done)").order("created_at", { ascending: false });
-  if (res.error) { showError("listError", res.error.message); return; }
-  var box = el("lists");
-  box.innerHTML = "";
-  if (!res.data || res.data.length === 0) {
-    box.innerHTML = '<p class="muted">No lists yet. Create your first list above.</p>';
+function showRateLimitNotice(seconds) {
+  if (rateLimitTimer) clearInterval(rateLimitTimer);
+  let left = seconds;
+  authError.textContent = 'Too many tries. Please wait ' + left + ' seconds, then try again.';
+  rateLimitTimer = setInterval(() => {
+    left = left - 1;
+    if (left <= 0) {
+      clearInterval(rateLimitTimer);
+      authError.textContent = 'You can try again now.';
+      return;
+    }
+    authError.textContent = 'Too many tries. Please wait ' + left + ' seconds, then try again.';
+  }, 1000);
+}
+
+function handleAuthError(error) {
+  if (!error) return;
+  const msg = (error.message || '').toLowerCase();
+  if (msg.includes('too many') || msg.includes('rate') || msg.includes('rate limit')) {
+    showRateLimitNotice(30);
+  } else {
+    showAuthError(error.message);
+  }
+}
+
+function cleanError(el) { if (el) el.textContent = ''; }
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === 'signup';
+  tabLogin.classList.toggle('active', !isSignup);
+  tabSignup.classList.toggle('active', isSignup);
+  tabLogin.setAttribute('aria-selected', String(!isSignup));
+  tabSignup.setAttribute('aria-selected', String(isSignup));
+  authTitle.textContent = isSignup ? 'Create your account' : 'Welcome back';
+  authHint.textContent = isSignup ? 'Join FinSight AI to create your first list.' : 'Log in to see your lists.';
+  confirmWrap.classList.toggle('hidden', !isSignup);
+  authSubmitBtn.textContent = isSignup ? 'Create account' : 'Log In';
+  authSubmitBtn.classList.toggle('primary', !isSignup);
+  authSubmitBtn.classList.toggle('navy', isSignup);
+  authSwitchLink.textContent = isSignup ? 'Already have an account? Log in' : 'New here? Create an account';
+  authModeNote.textContent = isSignup ? 'You are on Create Account.' : 'You are on Log In.';
+  passwordInput.setAttribute('autocomplete', isSignup ? 'new-password' : 'current-password');
+  cleanError(authError);
+}
+
+tabLogin.addEventListener('click', () => setAuthMode('login'));
+tabSignup.addEventListener('click', () => setAuthMode('signup'));
+authSwitchLink.addEventListener('click', () => setAuthMode(authMode === 'login' ? 'signup' : 'login'));
+
+authSubmitBtn.addEventListener('click', async () => {
+  cleanError(authError);
+  const email = emailInput.value.trim();
+  const password = passwordInput.value;
+  if (!email || !password) { showAuthError('Please enter email and password.'); return; }
+  if (authMode === 'signup') {
+    if (password.length < 6) { showAuthError('Password must be at least 6 characters.'); return; }
+    if (confirmPasswordInput.value !== password) { showAuthError('Passwords do not match. Please type the same password twice.'); return; }
+    const { data, error } = await supabaseClient.auth.signUp({ email, password });
+    if (error) { handleAuthError(error); return; }
+    if (data.user) {
+      currentUser = data.user;
+      showApp();
+    } else {
+      showAuthError('Check your email to confirm your account, then log in.');
+      setAuthMode('login');
+    }
     return;
   }
-  res.data.forEach(function (list) {
-    var openCount = (list.items || []).filter(function (i) { return !i.done; }).length;
-    var div = document.createElement("div");
-    div.className = "list-row";
-    var left = document.createElement("span");
-    left.innerHTML = "<b>" + escapeHtml(list.name) + "</b><br><span class='muted'>" + openCount + " open</span>";
-    var actions = document.createElement("span");
-    actions.className = "actions";
-    var openBtn = document.createElement("button");
-    openBtn.className = "btn"; openBtn.type = "button"; openBtn.textContent = "Open";
-    openBtn.addEventListener("click", function () { openList(list); });
-    var renameBtn = document.createElement("button");
-    renameBtn.className = "btn"; renameBtn.type = "button"; renameBtn.textContent = "Rename";
-    renameBtn.addEventListener("click", async function () {
-      var n = prompt("Rename list", list.name);
-      if (n && n.trim()) {
-        await supabaseClient.from("lists").update({ name: n.trim() }).eq("id", list.id);
-        loadLists();
-      }
-    });
-    var delBtn = document.createElement("button");
-    delBtn.className = "btn"; delBtn.type = "button"; delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", async function () {
-      if (confirm("Delete this list and all its items?")) {
-        await supabaseClient.from("lists").delete().eq("id", list.id);
-        if (currentList && currentList.id === list.id) { currentList = null; el("itemsSection").style.display = "none"; }
-        loadLists();
-      }
-    });
-    actions.appendChild(openBtn); actions.appendChild(renameBtn); actions.appendChild(delBtn);
-    div.appendChild(left); div.appendChild(actions);
-    box.appendChild(div);
-  });
-}
+  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+  if (error) { handleAuthError(error); return; }
+  currentUser = data.user;
+  showApp();
+});
 
-function openList(list) {
-  currentList = list;
-  el("itemsSection").style.display = "block";
-  el("currentListName").textContent = list.name;
+logoutBtn.addEventListener('click', async () => {
+  await supabaseClient.auth.signOut();
+  currentUser = null;
+  currentListId = null;
+  showAuth();
+});
+
+// Lists
+async function loadLists() {
+  cleanError(listsError);
+  const { data, error } = await supabaseClient
+    .from('lists')
+    .select('id, name, created_at')
+    .eq('user_id', currentUser.id)
+    .order('created_at', { ascending: true });
+  if (error) { listsError.textContent = error.message; return; }
+  listsUl.innerHTML = '';
+  if (!data || data.length === 0) {
+    listsUl.innerHTML = '<li>No lists yet. Create your first list above.</li>';
+    listTitle.textContent = 'Select a list';
+    itemsUl.innerHTML = '';
+    emptyFilterMsg.textContent = '';
+    return;
+  }
+  for (const list of data) {
+    const { data: items } = await supabaseClient
+      .from('items')
+      .select('id, is_done')
+      .eq('list_id', list.id)
+      .eq('user_id', currentUser.id);
+    const openCount = items ? items.filter(i => !i.is_done).length : 0;
+    const li = document.createElement('li');
+    if (list.id === currentListId) li.classList.add('active');
+    const btn = document.createElement('button');
+    btn.className = 'list-name';
+    btn.type = 'button';
+    btn.textContent = list.name + ' (' + openCount + ' open)';
+    btn.addEventListener('click', () => { currentListId = list.id; currentListName = list.name; loadLists(); loadItems(); });
+    li.appendChild(btn);
+    listsUl.appendChild(li);
+  }
+  if (!currentListId && data.length > 0) {
+    currentListId = data[0].id;
+    currentListName = data[0].name;
+  }
   loadItems();
 }
-el("backBtn").addEventListener("click", function () {
-  el("itemsSection").style.display = "none";
-  currentList = null;
+
+createListBtn.addEventListener('click', async () => {
+  cleanError(listsError);
+  const name = listNameInput.value.trim();
+  if (!name) { listsError.textContent = 'Please enter a list name.'; return; }
+  const { data, error } = await supabaseClient
+    .from('lists')
+    .insert({ user_id: currentUser.id, name: name })
+    .select()
+    .single();
+  if (error) { listsError.textContent = error.message; return; }
+  listNameInput.value = '';
+  currentListId = data.id;
+  currentListName = data.name;
   loadLists();
 });
-el("filter").addEventListener("change", function (e) {
-  currentFilter = e.target.value;
-  loadItems();
+
+renameListBtn.addEventListener('click', async () => {
+  if (!currentListId) { listsError.textContent = 'Please select a list first.'; return; }
+  const newName = prompt('Rename list', currentListName);
+  if (!newName) return;
+  const cleanName = newName.trim();
+  if (!cleanName) return;
+  const { error } = await supabaseClient
+    .from('lists')
+    .update({ name: cleanName })
+    .eq('id', currentListId)
+    .eq('user_id', currentUser.id);
+  if (error) { listsError.textContent = error.message; return; }
+  currentListName = cleanName;
+  loadLists();
 });
 
-el("addItemBtn").addEventListener("click", async function () {
-  if (!currentList) return;
-  var text = el("newItemText").value.trim();
-  var due = el("newItemDue").value || null;
-  if (!text) { showError("itemError", "Please enter item text."); return; }
-  var res = await supabaseClient.from("items").insert({ list_id: currentList.id, user_id: currentUser.id, text: text, due_date: due, done: false });
-  if (res.error) { showError("itemError", res.error.message); return; }
-  el("newItemText").value = ""; el("newItemDue").value = "";
-  showError("itemError", "");
-  loadItems(); loadLists();
+deleteListBtn.addEventListener('click', async () => {
+  if (!currentListId) { listsError.textContent = 'Please select a list first.'; return; }
+  const ok = confirm('Delete list "' + currentListName + '" and all its items? This cannot be undone.');
+  if (!ok) return;
+  const { error } = await supabaseClient
+    .from('lists')
+    .delete()
+    .eq('id', currentListId)
+    .eq('user_id', currentUser.id);
+  if (error) { listsError.textContent = error.message; return; }
+  currentListId = null;
+  currentListName = '';
+  loadLists();
 });
 
-el("clearBtn").addEventListener("click", async function () {
-  if (!currentList) return;
-  await supabaseClient.from("items").delete().eq("list_id", currentList.id).eq("done", true);
-  loadItems(); loadLists();
-});
-
+// Items
 async function loadItems() {
-  if (!currentList) return;
-  var res = await supabaseClient.from("items").select("*").eq("list_id", currentList.id).order("created_at", { ascending: true });
-  if (res.error) { showError("itemError", res.error.message); return; }
-  var all = res.data || [];
-  var openCount = all.filter(function (r) { return !r.done; }).length;
-  el("openCount").textContent = openCount + " open";
-  var rows = all;
-  if (currentFilter === "open") rows = all.filter(function (r) { return !r.done; });
-  if (currentFilter === "done") rows = all.filter(function (r) { return r.done; });
-  if (currentFilter === "all") {
-    rows = all.slice().sort(function (a, b) { return Number(a.done) - Number(b.done); });
+  cleanError(itemError);
+  if (!currentListId) {
+    itemsUl.innerHTML = '';
+    emptyFilterMsg.textContent = 'Select a list to see its items.';
+    listTitle.textContent = 'Select a list';
+    return;
   }
-  var box = el("items");
-  box.innerHTML = "";
-  if (rows.length === 0) { box.innerHTML = "<li>No items in this filter.</li>"; return; }
-  var today = new Date(); today.setHours(0, 0, 0, 0);
-  rows.forEach(function (item) {
-    var li = document.createElement("li");
-    var check = document.createElement("input");
-    check.type = "checkbox"; check.checked = !!item.done;
-    check.addEventListener("change", async function () {
-      await supabaseClient.from("items").update({ done: check.checked }).eq("id", item.id);
-      loadItems(); loadLists();
-    });
-    var span = document.createElement("span");
-    span.className = "item-text" + (item.done ? " done" : "");
-    span.textContent = item.text;
-    var dateSpan = document.createElement("span");
-    dateSpan.className = "muted";
-    dateSpan.textContent = item.due_date || "";
-    li.appendChild(check); li.appendChild(span); li.appendChild(dateSpan);
-    if (item.due_date && !item.done) {
-      var dueDate = new Date(item.due_date + "T00:00:00");
-      if (dueDate < today) {
-        var over = document.createElement("span");
-        over.className = "overdue"; over.textContent = "Overdue";
-        li.appendChild(over);
-      }
-    }
-    var editBtn = document.createElement("button");
-    editBtn.className = "btn"; editBtn.type = "button"; editBtn.textContent = "Edit";
-    editBtn.addEventListener("click", async function () {
-      var n = prompt("Edit item", item.text);
-      if (n && n.trim()) {
-        await supabaseClient.from("items").update({ text: n.trim() }).eq("id", item.id);
-        loadItems();
-      }
-    });
-    var delBtn = document.createElement("button");
-    delBtn.className = "btn"; delBtn.type = "button"; delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", async function () {
-      if (confirm("Delete this item?")) {
-        await supabaseClient.from("items").delete().eq("id", item.id);
-        loadItems(); loadLists();
-      }
-    });
-    li.appendChild(editBtn); li.appendChild(delBtn);
-    box.appendChild(li);
-  });
+  listTitle.textContent = currentListName;
+  const { data, error } = await supabaseClient
+    .from('items')
+    .select('id, list_id, text, is_done, created_at')
+    .eq('list_id', currentListId)
+    .eq('user_id', currentUser.id)
+    .order('created_at', { ascending: true });
+  if (error) { itemError.textContent = error.message; return; }
+  allItems = data || [];
+  renderItems();
 }
 
-// Start
-if (!isConfigured()) {
-  el("setupBox").style.display = "block";
-} else {
-  supabaseClient = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
-  checkSession();
-  supabaseClient.auth.onAuthStateChange(function (_event, session) {
-    if (session && session.user) { currentUser = session.user; showApp(); }
-    else if (!session) { currentUser = null; showAuth(); }
-  });
+function renderItems() {
+  let filtered = allItems;
+  if (currentFilter === 'open') filtered = allItems.filter(i => !i.is_done);
+  if (currentFilter === 'done') filtered = allItems.filter(i => i.is_done);
+  itemsUl.innerHTML = '';
+  if (!filtered || filtered.length === 0) {
+    if (currentFilter === 'open') emptyFilterMsg.textContent = 'No open tasks right now. Nice work, you are all caught up.';
+    else if (currentFilter === 'done') emptyFilterMsg.textContent = 'No completed tasks yet. Tick an item done and it will show here.';
+    else emptyFilterMsg.textContent = 'No tasks yet. Add your first task above.';
+    return;
+  }
+  emptyFilterMsg.textContent = '';
+  for (const item of filtered) {
+    const li = document.createElement('li');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = !!item.is_done;
+    checkbox.setAttribute('aria-label', 'Mark ' + item.text + ' as done');
+    checkbox.addEventListener('change', async () => {
+      await supabaseClient.from('items').update({ is_done: checkbox.checked }).eq('id', item.id).eq('user_id', currentUser.id);
+      loadItems();
+      loadLists();
+    });
+    const span = document.createElement('span');
+    span.className = 'item-text' + (item.is_done ? ' done' : '');
+    span.textContent = item.text;
+    const editBtn = document.createElement('button');
+    editBtn.className = 'small-btn';
+    editBtn.type = 'button';
+    editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', async () => {
+      const newText = prompt('Edit item', item.text);
+      if (!newText) return;
+      const clean = newText.trim();
+      if (!clean) return;
+      await supabaseClient.from('items').update({ text: clean }).eq('id', item.id).eq('user_id', currentUser.id);
+      loadItems();
+    });
+    const delBtn = document.createElement('button');
+    delBtn.className = 'small-btn';
+    delBtn.type = 'button';
+    delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', async () => {
+      const ok = confirm('Delete this item?');
+      if (!ok) return;
+      await supabaseClient.from('items').delete().eq('id', item.id).eq('user_id', currentUser.id);
+      loadItems();
+      loadLists();
+    });
+    li.appendChild(checkbox);
+    li.appendChild(span);
+    li.appendChild(editBtn);
+    li.appendChild(delBtn);
+    itemsUl.appendChild(li);
+  }
 }
+
+addItemBtn.addEventListener('click', async () => {
+  cleanError(itemError);
+  if (!currentListId) { itemError.textContent = 'Please select a list first.'; return; }
+  const text = itemTextInput.value.trim();
+  if (!text) { itemError.textContent = 'Please enter an item.'; return; }
+  const { error } = await supabaseClient
+    .from('items')
+    .insert({ list_id: currentListId, user_id: currentUser.id, text: text, is_done: false });
+  if (error) { itemError.textContent = error.message; return; }
+  itemTextInput.value = '';
+  loadItems();
+  loadLists();
+});
+
+itemTextInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') addItemBtn.click();
+});
+
+function setFilter(filter) {
+  currentFilter = filter;
+  filterAllBtn.classList.toggle('active', filter === 'all');
+  filterOpenBtn.classList.toggle('active', filter === 'open');
+  filterDoneBtn.classList.toggle('active', filter === 'done');
+  renderItems();
+}
+
+filterAllBtn.addEventListener('click', () => setFilter('all'));
+filterOpenBtn.addEventListener('click', () => setFilter('open'));
+filterDoneBtn.addEventListener('click', () => setFilter('done'));
+
+clearBtn.addEventListener('click', async () => {
+  if (!currentListId) return;
+  const doneItems = allItems.filter(i => i.is_done);
+  if (doneItems.length === 0) { itemError.textContent = 'No completed items to clear.'; return; }
+  const ok = confirm('Clear ' + doneItems.length + ' completed item(s)?');
+  if (!ok) return;
+  const { error } = await supabaseClient
+    .from('items')
+    .delete()
+    .eq('list_id', currentListId)
+    .eq('user_id', currentUser.id)
+    .eq('is_done', true);
+  if (error) { itemError.textContent = error.message; return; }
+  loadItems();
+  loadLists();
+});
