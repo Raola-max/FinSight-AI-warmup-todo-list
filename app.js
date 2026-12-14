@@ -38,6 +38,11 @@ const filterOpenBtn = document.getElementById('filterOpen');
 const filterDoneBtn = document.getElementById('filterDone');
 
 let supabaseClient = null;
+function hideSplash() {
+  const splash = document.getElementById('splash');
+  if (splash) splash.classList.add('hide');
+}
+setTimeout(hideSplash, 600);
 let currentUser = null;
 let currentListId = null;
 let currentListName = '';
